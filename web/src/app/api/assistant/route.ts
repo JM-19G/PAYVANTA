@@ -96,7 +96,15 @@ export async function POST(request: Request) {
     return Response.json({ error: `Invoice is too long (max ${MAX_CHARS} characters).` }, { status: 400 });
   }
 
-  const result = await askGemini(key, text);
+  let result: Awaited<ReturnType<typeof askGemini>>;
+  try {
+    result = await askGemini(key, text);
+  } catch {
+    return Response.json(
+      { error: "Could not reach the AI provider. Check the server's internet connection." },
+      { status: 502 },
+    );
+  }
   if (!result.ok) {
     return Response.json(
       { error: `The AI provider is unavailable right now (${result.status}): ${result.message}` },

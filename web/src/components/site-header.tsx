@@ -7,6 +7,7 @@ import { ConnectButton } from "./connect-button";
 
 const links = [
   { href: "/", label: "Dashboard" },
+  { href: "/assistant", label: "Assistant" },
   { href: "/pay", label: "Pay invoice" },
 ];
 
