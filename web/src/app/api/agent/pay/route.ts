@@ -40,7 +40,7 @@ function revertName(err: unknown): string | null {
 const bad = (error: string, status = 400) => Response.json({ error }, { status });
 
 export async function POST(request: Request) {
-  const rawKey = process.env.AGENT_PRIVATE_KEY;
+  const rawKey = process.env.AGENT_PRIVATE_KEY?.trim();
   if (!rawKey || !/^0x[0-9a-fA-F]{64}$/.test(rawKey)) {
     return bad("Agent payments are not configured on this server.", 503);
   }
