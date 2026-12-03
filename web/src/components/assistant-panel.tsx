@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useAccount, useReadContract } from "wagmi";
+import { useAccount, useReadContract, useSignMessage } from "wagmi";
 import { formatUnits, keccak256, parseUnits, toBytes } from "viem";
 import {
   ADDRESSES,
@@ -13,6 +13,7 @@ import {
   registryAbi,
 } from "@/lib/aevum";
 import { useNowSeconds } from "@/lib/use-now";
+import { agentPayMessage } from "@/lib/agent-message";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const ZERO_HASH = `0x${"0".repeat(64)}` as `0x${string}`;
@@ -78,11 +79,17 @@ export function AssistantPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  const { signMessageAsync } = useSignMessage();
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [payHash, setPayHash] = useState<string | null>(null);
 
   const run = async () => {
     setLoading(true);
     setError(null);
     setReview(null);
+    setPayError(null);
+    setPayHash(null);
     try {
       const res = await fetch("/api/assistant", {
         method: "POST",
@@ -156,6 +163,45 @@ export function AssistantPanel() {
     chainId: aevum.id,
     query: { enabled: chain },
   });
+
+  const payWithAgent = async () => {
+    if (!address || !f?.payeeAddress || !f.payeeName || !f.amount || !f.invoiceRef) return;
+    setPaying(true);
+    setPayError(null);
+    try {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const signature = await signMessageAsync({
+        message: agentPayMessage({
+          owner: address,
+          payee: f.payeeAddress,
+          payeeName: f.payeeName,
+          amount: f.amount,
+          invoiceRef: f.invoiceRef,
+          timestamp,
+        }),
+      });
+      const res = await fetch("/api/agent/pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner: address,
+          payee: f.payeeAddress,
+          payeeName: f.payeeName,
+          amount: f.amount,
+          invoiceRef: f.invoiceRef,
+          timestamp,
+          signature,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.hash) setPayError(data?.error ?? "The payment failed. Try again.");
+      else setPayHash(data.hash);
+    } catch (e) {
+      setPayError((e as { shortMessage?: string })?.shortMessage ?? "The payment was cancelled or failed.");
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const checks: Check[] = [];
   if (review) {
@@ -257,7 +303,17 @@ export function AssistantPanel() {
 
   let decision: ReactNode = null;
   if (review) {
-    if (flagged) {
+    if (payHash) {
+      decision = (
+        <div className="rounded-2xl border border-success/40 bg-success/10 p-6">
+          <h3 className="font-heading text-lg font-bold text-success">Paid by the agent</h3>
+          <p className="mt-1 text-sm text-muted">The payment is confirmed on Aevum.</p>
+          <Link href={`/receipt?tx=${payHash}`} className="mt-3 inline-block text-sm text-primary hover:underline">
+            View receipt
+          </Link>
+        </div>
+      );
+    } else if (flagged) {
       decision = (
         <div className="rounded-2xl border border-warning/40 bg-warning/10 p-6">
           <h3 className="font-heading text-lg font-bold text-warning">Agent payment is switched off for this invoice</h3>
@@ -294,8 +350,16 @@ export function AssistantPanel() {
         <div className="rounded-2xl border border-success/40 bg-success/10 p-6">
           <h3 className="font-heading text-lg font-bold text-success">The agent can pay this</h3>
           <p className="mt-1 text-sm text-muted">
-            Every on-chain check passed. The agent payment button is connected in the next step.
+            Every on-chain check passed. You sign a free message, and the agent wallet sends the payment.
           </p>
+          <button
+            className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-text hover:opacity-90 disabled:opacity-50"
+            disabled={paying}
+            onClick={payWithAgent}
+          >
+            {paying ? "Waiting for the agent..." : `Pay ${f?.amount ?? ""} tUSD8 with the agent`}
+          </button>
+          {payError && <p className="mt-3 text-sm text-danger">{payError}</p>}
         </div>
       );
     }
