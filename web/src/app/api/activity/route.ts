@@ -14,8 +14,10 @@ export async function GET(request: Request) {
 
   let res: Response;
   try {
-    res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  } catch {
+    res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+  } catch (e) {
+    const cause = (e as { cause?: { code?: string; message?: string } })?.cause;
+    console.error("activity fetch failed:", (e as Error)?.message, cause?.code ?? cause?.message ?? "");
     return Response.json({ error: "Could not reach the Aevum explorer." }, { status: 502 });
   }
   if (!res.ok) return Response.json({ error: "The Aevum explorer returned an error." }, { status: 502 });
